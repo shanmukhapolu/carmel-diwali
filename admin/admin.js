@@ -611,7 +611,8 @@ function bindFilters() {
     "filter-shift",
     "filter-status",
     "filter-age",
-    "filter-min-duration"
+    "filter-min-duration",
+    "filter-consolidate-volunteers"
   ].forEach((id) => {
     $(id)?.addEventListener(
       "input",
@@ -1012,130 +1013,89 @@ function renderRegistrations() {
 
 
 function filteredRecords() {
-  const search =
-    (
-      $("search")?.value ||
-      ""
-    )
-      .trim()
-      .toLowerCase();
+  const search = ($("search")?.value || "").trim().toLowerCase();
+  const position = $("filter-position")?.value || "";
+  const shift = $("filter-shift")?.value || "";
+  const status = $("filter-status")?.value || "";
+  const age = $("filter-age")?.value || "";
+  const minDurationHours = Math.max(0, Number($("filter-min-duration")?.value) || 0);
+  const consolidate = Boolean($("filter-consolidate-volunteers")?.checked);
 
-  const position =
-    $("filter-position")
-      ?.value || "";
+  const matching = registrations.filter((record) => {
+    const searchable = [
+      record.firstName, record.lastName, record.name, record.email,
+      record.phone, record.id, record.position, record.positionName,
+      record.shift, record.shiftLabel
+    ].join(" ").toLowerCase();
 
-  const shift =
-    $("filter-shift")
-      ?.value || "";
+    if (search && !searchable.includes(search)) return false;
+    if (position && record.positionId !== position) return false;
+    if (shift && record.shiftId !== shift) return false;
+    if (status && record.checkin?.status !== status) return false;
 
-  const status =
-    $("filter-status")
-      ?.value || "";
+    const isUnder18 = record.is18OrOlder === false ||
+      record.is18OrOlder === "no" || record.is18OrOlder === "false";
+    if (age === "under18" && !isUnder18) return false;
+    if (age === "18plus" && isUnder18) return false;
+    return true;
+  });
 
-  const age =
-    $("filter-age")
-      ?.value || "";
+  if (!consolidate) {
+    return matching
+      .map((record) => ({ ...record, _volunteerMinutes: volunteerDurationMinutes(record) }))
+      .filter((record) => minDurationHours <= 0 ||
+        record._volunteerMinutes >= minDurationHours * 60);
+  }
 
-  const minDurationHours = Math.max(
-    0,
-    Number($("filter-min-duration")?.value) || 0
-  );
+  const groups = new Map();
+  matching.forEach((record) => {
+    const key = volunteerPersonKey(record);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(record);
+  });
 
-  const durationByPerson = volunteerDurationMinutesByPerson();
-
-  return registrations.filter(
-    (record) => {
-      const searchable = [
-        record.firstName,
-        record.lastName,
-        record.name,
-        record.email,
-        record.phone,
-        record.id,
-        record.position,
-        record.positionName,
-        record.shift,
-        record.shiftLabel
-      ]
-        .join(" ")
-        .toLowerCase();
-
-      if (
-        search &&
-        !searchable.includes(
-          search
-        )
-      ) {
-        return false;
-      }
-
-      if (
-        position &&
-        record.positionId !==
-          position
-      ) {
-        return false;
-      }
-
-      if (
-        shift &&
-        record.shiftId !== shift
-      ) {
-        return false;
-      }
-
-      if (
-        status &&
-        record.checkin
-          ?.status !== status
-      ) {
-        return false;
-      }
-
-      const isUnder18 =
-        record.is18OrOlder === false ||
-        record.is18OrOlder === "no" ||
-        record.is18OrOlder === "false";
-      if (age === "under18" && !isUnder18) return false;
-      if (age === "18plus" && isUnder18) return false;
-
-      if (minDurationHours > 0) {
-        const personKey = volunteerPersonKey(record);
-        const totalMinutes = durationByPerson.get(personKey) || 0;
-        if (totalMinutes < minDurationHours * 60) return false;
-      }
-
-      return true;
-    }
-  );
+  return Array.from(groups.entries()).map(([key, group]) => {
+    const minutes = group.reduce((total, record) => total + volunteerDurationMinutes(record), 0);
+    return {
+      ...group[0],
+      _volunteerMinutes: minutes,
+      _consolidatedCount: group.length,
+      _consolidatedRecords: group,
+      _personKey: key
+    };
+  }).filter((record) => minDurationHours <= 0 ||
+    record._volunteerMinutes >= minDurationHours * 60);
 }
 
-
 function volunteerPersonKey(record) {
+  const first = normalizeFirstName(record.normalizedFirstName || record.firstName || "");
+  const last = normalizeLastName(record.normalizedLastName || record.lastName || "");
+  if (first && last) return "name:" + first + "|" + last;
+
+  const phone = normalizePhoneNumber(record.normalizedPhone || record.phone || "");
+  if (phone) return "phone:" + phone;
+
   const email = String(record.email || "").trim().toLowerCase();
   if (email) return "email:" + email;
-
-  const first = String(record.normalizedFirstName || record.firstName || "").trim().toLowerCase();
-  const last = String(record.normalizedLastName || record.lastName || "").trim().toLowerCase();
-  if (first || last) return "name:" + first + "|" + last;
 
   return "registration:" + String(record.id || "");
 }
 
-function volunteerDurationMinutesByPerson() {
-  const totals = new Map();
+function volunteerDurationMinutes(record) {
+  const checkIn = toDate(record.checkin?.checkedInAt);
+  const checkOut = toDate(record.checkin?.checkedOutAt);
+  if (!checkIn || !checkOut || checkOut < checkIn) return 0;
+  return (checkOut.getTime() - checkIn.getTime()) / 60000;
+}
 
-  registrations.forEach((record) => {
-    const checkIn = toDate(record.checkin?.checkedInAt);
-    const checkOut = toDate(record.checkin?.checkedOutAt);
-    if (!checkIn || !checkOut || checkOut < checkIn) return;
-
-    const minutes = (checkOut.getTime() - checkIn.getTime()) / 60000;
-    const key = volunteerPersonKey(record);
-    totals.set(key, (totals.get(key) || 0) + minutes);
-  });
-
-  return totals;
+function formatVolunteerDuration(minutes) {
+  if (!Number.isFinite(minutes) || minutes <= 0) return "NS";
+  const roundedMinutes = Math.round(minutes);
+  const hours = Math.floor(roundedMinutes / 60);
+  const remainingMinutes = roundedMinutes % 60;
+  if (!hours) return remainingMinutes + "m";
+  if (!remainingMinutes) return hours + "h";
+  return hours + "h " + remainingMinutes + "m";
 }
 
 
@@ -1248,7 +1208,7 @@ function renderTable(records) {
         "td"
       );
 
-    cell.colSpan = 13;
+    cell.colSpan = 14;
 
     cell.textContent =
       "No volunteers to display.";
@@ -1312,7 +1272,9 @@ function renderTable(records) {
         formatTimestamp(
           record.checkin
             ?.checkedOutAt
-        )
+        ),
+
+        formatVolunteerDuration(record._volunteerMinutes ?? volunteerDurationMinutes(record))
       ].forEach(
         (value) => {
           const cell =
@@ -1337,39 +1299,17 @@ function renderTable(records) {
       actions.className =
         "table-actions";
 
-      actions.append(
-        smallButton(
-          "Edit",
-          () =>
-            showEditModal(
-              record
-            )
-        ),
-
-        smallButton(
-          "Export",
-          () =>
-            showExportModal(
-              [record],
-              `${
-                record.firstName ||
-                "volunteer"
-              }-${
-                record.lastName ||
-                "registration"
-              }`
-            )
-        ),
-
-        smallButton(
-          "Delete",
-          () =>
-            showDeleteModal(
-              record
-            ),
-          "danger-lite"
-        )
-      );
+      if (record._consolidatedRecords) {
+        actions.append(
+          smallButton("Export Group", () => showExportModal(record._consolidatedRecords, "consolidated-volunteers"))
+        );
+      } else {
+        actions.append(
+          smallButton("Edit", () => showEditModal(record)),
+          smallButton("Export", () => showExportModal([record], `${record.firstName || "volunteer"}-${record.lastName || "registration"}`)),
+          smallButton("Delete", () => showDeleteModal(record), "danger-lite")
+        );
+      }
 
       row.appendChild(
         actions
@@ -1554,6 +1494,9 @@ function exportRows(records) {
         operationalLabel(
           r.checkin?.status
         ),
+
+      volunteerHours:
+        formatVolunteerDuration(r._volunteerMinutes ?? volunteerDurationMinutes(r)),
 
       checkedInAt:
         formatTimestamp(
