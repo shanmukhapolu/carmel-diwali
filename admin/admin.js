@@ -652,6 +652,9 @@ function bindFilters() {
           $(id).value = "";
         }
       });
+      if ($("filter-consolidate-volunteers")) {
+        $("filter-consolidate-volunteers").checked = false;
+      }
 
       tableState = {
         sortKey: "createdAt",
@@ -1228,7 +1231,9 @@ function renderTable(records) {
         );
 
       [
-        record.id,
+        record._consolidatedCount
+          ? `${record._consolidatedCount} registrations`
+          : record.id,
 
         formatTimestamp(
           record.createdAt
