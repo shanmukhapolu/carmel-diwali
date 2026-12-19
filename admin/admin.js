@@ -1200,7 +1200,7 @@ function renderTable(records) {
 
   rows.textContent = "";
   const consolidatedMode = Boolean($("filter-consolidate-volunteers")?.checked);
-  document.querySelectorAll("thead th[data-time-detail]").forEach((header) => {
+  document.querySelectorAll("thead th[data-time-detail], thead th[data-consolidated-hide]").forEach((header) => {
     header.hidden = consolidatedMode;
   });
 
@@ -1265,10 +1265,7 @@ function renderTable(records) {
           ? [...new Set(record._consolidatedRecords.map((item) => shiftLabel(item.shiftId, item.shiftLabel)).filter(Boolean))].join(", ")
           : shiftLabel(record.shiftId, record.shiftLabel),
 
-        operationalLabel(
-          record.checkin
-            ?.status
-        ),
+        record._consolidatedRecords ? "" : operationalLabel(record.checkin?.status),
 
         record._consolidatedRecords ? "" : formatTimestamp(record.checkin?.checkedInAt),
 
@@ -1284,7 +1281,7 @@ function renderTable(records) {
 
           cell.textContent =
             value ?? "";
-          if (record._consolidatedRecords && (row.children.length === 10 || row.children.length === 11)) {
+          if (record._consolidatedRecords && [9, 10, 11].includes(row.children.length)) {
             cell.hidden = true;
           }
 
@@ -1304,7 +1301,7 @@ function renderTable(records) {
 
       if (record._consolidatedRecords) {
         actions.append(
-          smallButton("Export Group", () => showExportModal(record._consolidatedRecords, "consolidated-volunteers"))
+          smallButton("Export Group", () => showExportModal(record._consolidatedRecords, "consolidated-volunteers", "", true))
         );
       } else {
         actions.append(
@@ -1371,7 +1368,8 @@ function smallButton(
 function showExportModal(
   records,
   filenameBase,
-  preferredFormat = ""
+  preferredFormat = "",
+  consolidatedMode = Boolean($("filter-consolidate-volunteers")?.checked)
 ) {
   const root =
     $("modal-root");
@@ -1403,7 +1401,8 @@ function showExportModal(
       () =>
         downloadCsv(
           records,
-          filenameBase
+          filenameBase,
+          consolidatedMode
         )
     );
 
@@ -1412,7 +1411,8 @@ function showExportModal(
       "Open printable PDF view",
       () =>
         openPrintableExport(
-          records
+          records,
+          consolidatedMode
         )
     );
 
@@ -1435,7 +1435,8 @@ function showExportModal(
   ) {
     downloadCsv(
       records,
-      filenameBase
+      filenameBase,
+      consolidatedMode
     );
   }
 
@@ -1450,9 +1451,10 @@ function showExportModal(
 }
 
 
-function exportRows(records) {
+function exportRows(records, consolidatedMode = Boolean($("filter-consolidate-volunteers")?.checked)) {
   return records.map(
-    (r) => ({
+    (r) => {
+      const row = {
       confirmationId:
         r.id,
 
@@ -1528,17 +1530,27 @@ function exportRows(records) {
           r.checkin
             ?.checkedOutByName
         )
-    })
+      };
+      if (consolidatedMode) {
+        delete row.checkedInAt;
+        delete row.checkedInBy;
+        delete row.checkedOutAt;
+        delete row.checkedOutBy;
+        delete row.status;
+      }
+      return row;
+    }
   );
 }
 
 
 function downloadCsv(
   records,
-  filenameBase
+  filenameBase,
+  consolidatedMode = Boolean($("filter-consolidate-volunteers")?.checked)
 ) {
   const rows =
-    exportRows(records);
+    exportRows(records, consolidatedMode);
 
   const headers =
     Object.keys(
@@ -1594,7 +1606,8 @@ function downloadCsv(
 
 
 function openPrintableExport(
-  records
+  records,
+  consolidatedMode = Boolean($("filter-consolidate-volunteers")?.checked)
 ) {
   const win =
     window.open(
@@ -1605,7 +1618,7 @@ function openPrintableExport(
   if (!win) return;
 
   const rows =
-    exportRows(records);
+    exportRows(records, consolidatedMode);
 
   const style = `
     <style>
