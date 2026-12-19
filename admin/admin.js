@@ -610,7 +610,8 @@ function bindFilters() {
     "filter-position",
     "filter-shift",
     "filter-status",
-    "filter-age"
+    "filter-age",
+    "filter-min-duration"
   ].forEach((id) => {
     $(id)?.addEventListener(
       "input",
@@ -643,7 +644,8 @@ function bindFilters() {
         "filter-position",
         "filter-shift",
         "filter-status",
-        "filter-age"
+        "filter-age",
+        "filter-min-duration"
       ].forEach((id) => {
         if ($(id)) {
           $(id).value = "";
@@ -1034,6 +1036,13 @@ function filteredRecords() {
     $("filter-age")
       ?.value || "";
 
+  const minDurationHours = Math.max(
+    0,
+    Number($("filter-min-duration")?.value) || 0
+  );
+
+  const durationByPerson = volunteerDurationMinutesByPerson();
+
   return registrations.filter(
     (record) => {
       const searchable = [
@@ -1090,9 +1099,43 @@ function filteredRecords() {
       if (age === "under18" && !isUnder18) return false;
       if (age === "18plus" && isUnder18) return false;
 
+      if (minDurationHours > 0) {
+        const personKey = volunteerPersonKey(record);
+        const totalMinutes = durationByPerson.get(personKey) || 0;
+        if (totalMinutes < minDurationHours * 60) return false;
+      }
+
       return true;
     }
   );
+}
+
+
+function volunteerPersonKey(record) {
+  const email = String(record.email || "").trim().toLowerCase();
+  if (email) return "email:" + email;
+
+  const first = String(record.normalizedFirstName || record.firstName || "").trim().toLowerCase();
+  const last = String(record.normalizedLastName || record.lastName || "").trim().toLowerCase();
+  if (first || last) return "name:" + first + "|" + last;
+
+  return "registration:" + String(record.id || "");
+}
+
+function volunteerDurationMinutesByPerson() {
+  const totals = new Map();
+
+  registrations.forEach((record) => {
+    const checkIn = toDate(record.checkin?.checkedInAt);
+    const checkOut = toDate(record.checkin?.checkedOutAt);
+    if (!checkIn || !checkOut || checkOut < checkIn) return;
+
+    const minutes = (checkOut.getTime() - checkIn.getTime()) / 60000;
+    const key = volunteerPersonKey(record);
+    totals.set(key, (totals.get(key) || 0) + minutes);
+  });
+
+  return totals;
 }
 
 
