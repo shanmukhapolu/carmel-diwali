@@ -1199,6 +1199,10 @@ function renderTable(records) {
   if (!rows) return;
 
   rows.textContent = "";
+  const consolidatedMode = Boolean($("filter-consolidate-volunteers")?.checked);
+  document.querySelectorAll("thead th[data-time-detail]").forEach((header) => {
+    header.hidden = consolidatedMode;
+  });
 
   if (!records.length) {
     const row =
@@ -1253,31 +1257,22 @@ function renderTable(records) {
 
         record.phone,
 
-        positionLabel(
-          record.positionId,
-          record.positionName ||
-            record.position
-        ),
+        record._consolidatedRecords
+          ? [...new Set(record._consolidatedRecords.map((item) => positionLabel(item.positionId, item.positionName || item.position)).filter(Boolean))].join(", ")
+          : positionLabel(record.positionId, record.positionName || record.position),
 
-        shiftLabel(
-          record.shiftId,
-          record.shiftLabel
-        ),
+        record._consolidatedRecords
+          ? [...new Set(record._consolidatedRecords.map((item) => shiftLabel(item.shiftId, item.shiftLabel)).filter(Boolean))].join(", ")
+          : shiftLabel(record.shiftId, record.shiftLabel),
 
         operationalLabel(
           record.checkin
             ?.status
         ),
 
-        formatTimestamp(
-          record.checkin
-            ?.checkedInAt
-        ),
+        record._consolidatedRecords ? "" : formatTimestamp(record.checkin?.checkedInAt),
 
-        formatTimestamp(
-          record.checkin
-            ?.checkedOutAt
-        ),
+        record._consolidatedRecords ? "" : formatTimestamp(record.checkin?.checkedOutAt),
 
         formatVolunteerDuration(record._volunteerMinutes ?? volunteerDurationMinutes(record))
       ].forEach(
@@ -1289,6 +1284,9 @@ function renderTable(records) {
 
           cell.textContent =
             value ?? "";
+          if (record._consolidatedRecords && (row.children.length === 10 || row.children.length === 11)) {
+            cell.hidden = true;
+          }
 
           row.appendChild(
             cell
