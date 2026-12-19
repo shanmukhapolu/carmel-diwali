@@ -1445,7 +1445,8 @@ function showExportModal(
     "pdf"
   ) {
     openPrintableExport(
-      records
+      records,
+      consolidatedMode
     );
   }
 }
